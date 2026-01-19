@@ -8,6 +8,8 @@ public:
     Grid() = default;
     Grid(int n, int tileSize, int originX, int originY);
 
+    // correct -> tile type list (0..6)
+    // start   -> initial rotation list (0..3)
     void ApplyLevel(int n, int tileSize, int originX, int originY,
                     const std::vector<int>& correct, const std::vector<int>& start);
 
@@ -16,14 +18,17 @@ public:
 
     int PickTile(Vector2 mousePos) const;
     void Select(int index);
-    bool RotateSelected(); // returns true if rotated
+    bool RotateSelected();
     bool IsSolved() const;
-
-    // NEW: lock/unlock specific tiles by indices (used in Level 4)
-    void SetLocked(const std::vector<int>& indices, bool locked = true);
 
 private:
     Rectangle TileRect(int index) const;
+    Vector2 TileCenter(int index) const;
+
+    int IndexOf(int r, int c) const;
+    void RCOf(int index, int& r, int& c) const;
+
+    bool AreConnected(int aIdx, int bIdx, int dirFromAToB) const;
 
 private:
     int m_n = 0;
@@ -33,4 +38,7 @@ private:
 
     int m_selectedIndex = -1;
     std::vector<Tile> m_tiles;
+
+    int m_startIndex = -1;
+    int m_endIndex = -1;
 };

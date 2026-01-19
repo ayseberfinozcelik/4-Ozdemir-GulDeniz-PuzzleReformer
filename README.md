@@ -5,8 +5,8 @@ A 2D grid-based puzzle game developed with **Raylib (C++)** for the **SENG479 Ga
 ---
 
 ## Gameplay
-The player rotates tiles on a grid to match their correct orientations.  
-When all tiles are aligned correctly, the level is completed and the next level unlocks.
+The player rotates **pipe tiles** on a grid to form a continuous connection from a **Start** tile to an **Exit (End)** tile.  
+When a valid Start→End path exists through correctly connected pipe openings, the level is completed and the next level unlocks.
 
 ---
 
@@ -26,8 +26,6 @@ When all tiles are aligned correctly, the level is completed and the next level 
 - **Level 1:** 3×3 grid (tutorial)
 - **Level 2:** 4×4 grid
 - **Level 3:** 5×5 grid
-- **Level 4:** 6x6 grid (locked tiles introduced)
-- **Level 5:** 7x7 grid (move-limit final challenge)
 
 Difficulty increases by grid size and number of tiles.
 
@@ -36,14 +34,16 @@ Difficulty increases by grid size and number of tiles.
 ##  Features
 - Grid & Tile system (select / rotate / draw)
 - Smooth 90° rotation animation
-- Correct-orientation validation (solve check)
-- Visual feedback (selected tile + correct tiles)
-- Hint toggle (show correct rotations)
-- Modular C++ architecture (separate game/grid/tile modules)
-- Level progression (3x3 to 4x4 to 5x5 to 6x6 to 7x7)
-- Level 4 rule: Locked tiles (cannot be selected/rotated, shown with red X)
-- Level 5 rule: Move limit (exceeding the limit resets the level)
+- Pipe tile types: Straight, Elbow, Tee, Cross, Start, End
+- Start→End connectivity validation (BFS/DFS over the grid)
+- Modular C++ architecture
 - 60 FPS fixed game loop
+---
+
+## Architecture (Grid & Tile System)
+- **tile.h / tile.cpp**: Defines pipe tile types and port logic (type + rotation), rotation animation helpers, and tile rendering.
+- **grid.h / grid.cpp**: Manages the tile grid, mouse selection, rotation input, drawing, and Start→End connectivity check.
+
 ---
 
 ## Build & Run Instructions
@@ -56,7 +56,7 @@ cmake --build build
 ./build/TileRotationPuzzle
 ```
 
-### Windows (MSYS2 MinGW64)
+### Windows (MSYS2 MinGW64) 
 ```bash 
 # In the MSYS2 MinGW64 terminal
 pacman -S --needed mingw-w64-x86_64-toolchain mingw-w64-x86_64-cmake mingw-w64-x86_64-raylib
@@ -66,18 +66,8 @@ cmake --build build
 ./build/TileRotationPuzzle.exe
 ```
 
-
 ---
 
 ## Development Notes
 This project was developed incrementally with frequent Git commits to reflect a clean and traceable development process.  
 The codebase is modular and organized across multiple source files following course guidelines.
-
----
-
-### Architecture Overview
-- Tile: Handles individual tile rotation state and correctness checks.
-- Grid: Manages tile layout, user interaction, and grid-level validation.
-- Puzzle: Evaluates the win condition by querying the Grid and determining
-  whether the puzzle is solved.
-- Game / UI: Handles game states, rendering, and player feedback.

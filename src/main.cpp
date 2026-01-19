@@ -3,7 +3,7 @@
 
 int main() {
     const int W = 1000;
-    const int H = 700;
+    const int H = 800;
 
     InitWindow(W, H, "Tile Rotation Puzzle");
     SetTargetFPS(60);

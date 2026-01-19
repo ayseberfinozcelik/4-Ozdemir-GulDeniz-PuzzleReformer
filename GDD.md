@@ -4,10 +4,11 @@
 ---
 
 ## 1. Game Overview
+
 **Tile Rotation Puzzle** is a 2D grid-based puzzle game developed using Raylib (C++).
-The player rotates tiles to match their correct orientations and complete each level.
-The game focuses on logical thinking and pattern recognition.
-Later levels introduce special constraints such as locked tiles and a move limit.
+The player rotates **pipe tiles** to form a continuous connection from a **Start** tile to an **Exit (End)** tile.
+The game focuses on logical thinking and path/connection building.
+
 
 ---
 
@@ -32,35 +33,19 @@ Puzzle
 - Pressing **R** rotates the selected tile by 90 degrees clockwise.
 - Rotation includes a small animation for visual feedback.
 
-### 4.3 Correct Orientation Check
-- Each tile has a predefined correct rotation.
-- When all tiles match their correct orientation, the level is completed.
-- Hint mode (**H**) can optionally display each tile’s correct rotation for assistance/debugging.
+### 4.3 Pipe Connectivity Check
+- Each tile has open **ports** (Up/Right/Down/Left) depending on its type.
+- Rotating a tile changes which ports face which direction.
+- A connection is valid when two adjacent tiles have matching open ports facing each other.
+- After each rotation, the grid performs a **Start→End connectivity test** (BFS/DFS).
 
 ### 4.4 Win Condition
-- All tiles must be aligned correctly to finish the level.
-- Completion triggers the Level Complete screen.
+- The level is completed when a valid connected path exists from **Start** to **End** through correctly connected ports.
 
-### 4.5 Puzzle Validation Logic
-
-Puzzle validation is handled through a dedicated Puzzle module.
-This module is responsible for determining whether the current grid
-state satisfies the win condition.
-
-Tile-level correctness is evaluated by comparing each tile’s current
-rotation with its predefined correct rotation. Grid-level validation
-is performed by iterating through all tiles to ensure that every tile
-is correctly aligned before declaring the level complete.
-
-### 4.6 Level-Specific Constraints (Levels 4–5)
-
-Locked Tiles (Level 4):
-- Some tiles are locked and cannot be selected or rotated.
-- Locked tiles are displayed with a red X overlay and remain fixed during gameplay.
-
-Move Limit (Level 5):
-- Level 5 introduces a move limit (rotation count).
-- If the player exceeds the allowed number of moves, the level resets to its initial state.
+### 4.5 Tile Types and Port Model
+- Tile types: **Empty, Straight, Elbow, Tee, Cross, Start, End**
+- Ports are represented as a 4-bit mask: **Up=1, Right=2, Down=4, Left=8**
+- Rotation applies a 90° clockwise transformation to the port mask.
 
 
 ---
@@ -82,8 +67,6 @@ The game uses a state machine system:
 | 1 | 3×3 | Easy (tutorial) |
 | 2 | 4×4 | Medium |
 | 3 | 5×5 | Hard |
-| 4 | 6×6 | Hard+ (locked tiles introduced) |
-| 5 | 7×7 | Final (move limit challenge) |
 
 Difficulty increases with grid size and number of tiles.
 
@@ -118,12 +101,11 @@ Difficulty increases with grid size and number of tiles.
 - Architecture: Modular multi-file structure
 - Frame rate: Fixed at 60 FPS
 - Version control: GitHub with incremental commits
-- Grid system: **grid.h / grid.cpp** manages grid layout, selection logic, rotation calls, drawing, and solve-check iteration.
-- Tile system: **tile.h / tile.cpp** defines tile data (current/correct rotation, selection state) and supports animated 90° rotation rendering.
-- Puzzle system: **puzzle.h / puzzle.cpp** implements win-condition
-  validation by acting as an orchestration layer between the Grid and
-  Tile systems. This module ensures clean separation between gameplay
-  logic and rendering or input handling.
+
+### 9.1 Grid & Tile Modules
+- **tile.h / tile.cpp**: Defines pipe tile types and their port logic (Up/Right/Down/Left), rotation animation helpers, and tile rendering.
+- **grid.h / grid.cpp**: Manages the grid layout, mouse selection, rotating tiles, drawing the grid, and validating Start→End connectivity (BFS/DFS).
+
 
 ---
 
@@ -132,16 +114,16 @@ The player's goal is to solve all levels with the minimum number of moves.
 Each level increases complexity and encourages more efficient problem-solving.
 
 ---
-
 ## 11. Design Challenges and Solutions
 
 ### Challenge
-Managing tile rotation states and detecting level completion efficiently.
+Efficiently validating whether the player has formed a valid Start→End path after each rotation.
 
 ### Solution
-Each tile stores both current and correct rotation values.
-A simple comparison loop checks for win condition after each move.
-This approach ensures deterministic and fast validation without complex collision or physics systems.
+Each tile exposes a 4-bit **port mask** derived from its type and rotation.
+After each move, the game runs a **BFS/DFS traversal** starting from the Start tile and follows valid port-to-port connections.
+The level is solved if the traversal reaches the End tile.
+
 
 ---
 
