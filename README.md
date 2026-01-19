@@ -26,8 +26,21 @@ When a valid Start→End path exists through correctly connected pipe openings, 
 - **Level 1:** 3×3 grid (tutorial)
 - **Level 2:** 4×4 grid
 - **Level 3:** 5×5 grid
+- **Level 4:** 6×6 grid(locked tiles )
+- **Level 5:** 7×7 grid (move limit challenge)
 
-Difficulty increases by grid size and number of tiles.
+Difficulty increases with grid size and additional rule-based constraints.
+
+## Special Level Rules
+
+**Level 4 – Locked Tiles**  
+Certain tiles are locked and cannot be selected or rotated.  
+These tiles remain fixed throughout the level and force the player to plan around static constraints.
+
+**Level 5 – Move Limit Challenge**  
+The final level introduces a strict rotation limit.  
+If the player exceeds the allowed number of moves, the level automatically resets, encouraging efficient and strategic gameplay.
+
 
 ---
 
@@ -43,6 +56,9 @@ Difficulty increases by grid size and number of tiles.
 ## Architecture (Grid & Tile System)
 - **tile.h / tile.cpp**: Defines pipe tile types and port logic (type + rotation), rotation animation helpers, and tile rendering.
 - **grid.h / grid.cpp**: Manages the tile grid, mouse selection, rotation input, drawing, and Start→End connectivity check.
+- **game.h / game.cpp**: Manages game states (Main Menu, Playing, Level Complete), level progression, and global rule enforcement such as move limits and level transitions.
+- **puzzle.h / puzzle.cpp**: Implements win-condition validation by checking whether a valid Start→End path exists through connected pipe tiles.
+
 
 ---
 

@@ -4,7 +4,8 @@
 #include "raylib.h"
 #include <algorithm>
 
-Game::Game(int screenW, int screenH) : m_w(screenW), m_h(screenH) {}
+Game::Game(int screenW, int screenH)
+    : m_w(screenW), m_h(screenH) {}
 
 void Game::Init() {
     m_totalLevels = (int)GetAllLevels().size();
@@ -20,7 +21,25 @@ void Game::LoadLevel(int index) {
     int originX = (m_w - gridPx) / 2;
     int originY = (m_h - gridPx) / 2 + 40;
 
-    m_grid.ApplyLevel(lvl.n, lvl.tileSize, originX, originY, lvl.correct, lvl.start);
+    // Apply base level data
+    m_grid.ApplyLevel(
+        lvl.n,
+        lvl.tileSize,
+        originX,
+        originY,
+        lvl.correct,
+        lvl.start
+    );
+
+    // ---- Level-specific rule state ----
+    m_moves = 0;
+    m_moveLimit = lvl.moveLimit;
+    m_showHint = lvl.hintEnabled;
+
+    // Locked tiles (Level 4)
+    if (!lvl.lockedTiles.empty()) {
+        m_grid.SetLocked(lvl.lockedTiles, true);
+    }
 }
 
 void Game::ResetLevel() {
@@ -40,9 +59,15 @@ void Game::NextLevel() {
 
 void Game::Update(float dt) {
     switch (m_state) {
-        case GameState::MainMenu:      UpdateMainMenu(); break;
-        case GameState::Playing:       UpdatePlaying(dt); break;
-        case GameState::LevelComplete: UpdateLevelComplete(); break;
+        case GameState::MainMenu:
+            UpdateMainMenu();
+            break;
+        case GameState::Playing:
+            UpdatePlaying(dt);
+            break;
+        case GameState::LevelComplete:
+            UpdateLevelComplete();
+            break;
     }
 }
 
@@ -51,9 +76,14 @@ void Game::UpdateMainMenu() {
 
     if (IsMouseButtonPressed(MOUSE_LEFT_BUTTON)) {
         Vector2 mp = GetMousePosition();
-        if (CheckCollisionPointRec(mp, btn)) m_state = GameState::Playing;
+        if (CheckCollisionPointRec(mp, btn)) {
+            m_state = GameState::Playing;
+        }
     }
-    if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE)) m_state = GameState::Playing;
+
+    if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE)) {
+        m_state = GameState::Playing;
+    }
 }
 
 void Game::UpdatePlaying(float dt) {
@@ -61,11 +91,21 @@ void Game::UpdatePlaying(float dt) {
 
     if (IsMouseButtonPressed(MOUSE_LEFT_BUTTON)) {
         int idx = m_grid.PickTile(GetMousePosition());
-        if (idx != -1) m_grid.Select(idx);
+        if (idx != -1) {
+            m_grid.Select(idx);
+        }
     }
 
+    // Rotate tile + move limit logic (Level 5)
     if (IsKeyPressed(KEY_R)) {
-        m_grid.RotateSelected();
+        if (m_grid.RotateSelected()) {
+            m_moves++;
+
+            if (m_moveLimit > 0 && m_moves > m_moveLimit) {
+                ResetLevel();
+                return;
+            }
+        }
     }
 
     if (IsKeyPressed(KEY_BACKSPACE)) {
@@ -82,11 +122,15 @@ void Game::UpdatePlaying(float dt) {
 }
 
 void Game::UpdateLevelComplete() {
-    if (IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_ENTER)) NextLevel();
+    if (IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_ENTER)) {
+        NextLevel();
+    }
+
     if (IsKeyPressed(KEY_BACKSPACE)) {
         ResetLevel();
         m_state = GameState::Playing;
     }
+
     if (IsKeyPressed(KEY_ESCAPE)) {
         m_state = GameState::MainMenu;
     }
@@ -94,9 +138,15 @@ void Game::UpdateLevelComplete() {
 
 void Game::Draw() {
     switch (m_state) {
-        case GameState::MainMenu:      DrawMainMenu(); break;
-        case GameState::Playing:       DrawPlaying(); break;
-        case GameState::LevelComplete: DrawLevelComplete(); break;
+        case GameState::MainMenu:
+            DrawMainMenu();
+            break;
+        case GameState::Playing:
+            DrawPlaying();
+            break;
+        case GameState::LevelComplete:
+            DrawLevelComplete();
+            break;
     }
 
     DrawText(TextFormat("FPS: %d", GetFPS()), 10, 10, 20, DARKGRAY);
@@ -117,8 +167,25 @@ void Game::DrawMainMenu() {
 }
 
 void Game::DrawPlaying() {
-    DrawText(TextFormat("Level %d / %d", m_levelIndex + 1, m_totalLevels), 20, 40, 26, BLACK);
+    DrawText(
+        TextFormat("Level %d / %d", m_levelIndex + 1, m_totalLevels),
+        20, 40, 26, BLACK
+    );
+
     DrawText("R: rotate | Backspace: reset | H: hint", 20, 70, 18, DARKGRAY);
+
+    // Move counter (Level 5)
+    if (m_moveLimit > 0) {
+        DrawText(
+            TextFormat("Moves: %d / %d", m_moves, m_moveLimit),
+            20, 95, 18, DARKGRAY
+        );
+    } else {
+        DrawText(
+            TextFormat("Moves: %d", m_moves),
+            20, 95, 18, DARKGRAY
+        );
+    }
 
     m_grid.Draw(m_showHint);
 }
@@ -126,7 +193,13 @@ void Game::DrawPlaying() {
 void Game::DrawLevelComplete() {
     DrawPlaying();
 
-    Rectangle panel = { (float)m_w/2 - 230, (float)m_h/2 - 95, 460, 190 };
+    Rectangle panel = {
+        (float)m_w/2 - 230,
+        (float)m_h/2 - 95,
+        460,
+        190
+    };
+
     DrawRectangleRounded(panel, 0.15f, 12, Fade(BLACK, 0.12f));
     DrawRectangleRoundedLines(panel, 0.15f, 12, Fade(BLACK, 0.25f));
 

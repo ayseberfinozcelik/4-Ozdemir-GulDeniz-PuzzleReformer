@@ -32,5 +32,8 @@ private:
 
     Grid m_grid;
 
+    // ---- Level system state (ADDED) ----
+    int  m_moves = 0;
+    int  m_moveLimit = -1;
     bool m_showHint = true;
 };

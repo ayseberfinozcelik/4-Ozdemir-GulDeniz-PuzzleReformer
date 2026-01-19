@@ -169,3 +169,20 @@ void Grid::Draw(bool showHint) const {
     Rectangle border = { (float)m_originX, (float)m_originY, (float)(m_n*m_tileSize), (float)(m_n*m_tileSize) };
     DrawRectangleLinesEx(border, 2, Fade(BLACK, 0.25f));
 }
+
+void Grid::SetLocked(const std::vector<int>& indices, bool locked) {
+    for (int idx : indices) {
+        if (idx < 0 || idx >= (int)m_tiles.size()) continue;
+        m_tiles[idx].locked = locked;
+    }
+
+    // Eğer kilitlenen tile seçiliyse, selection'ı kaldır
+    if (m_selectedIndex >= 0 &&
+        m_selectedIndex < (int)m_tiles.size() &&
+        m_tiles[m_selectedIndex].locked) {
+
+        m_tiles[m_selectedIndex].selected = false;
+        m_selectedIndex = -1;
+    }
+}
+

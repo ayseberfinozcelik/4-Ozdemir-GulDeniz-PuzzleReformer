@@ -62,13 +62,27 @@ The game uses a state machine system:
 ## 6. Level Design
 
 ### Level Progression
-| Level | Grid Size | Difficulty |
-|------|----------|------------|
-| 1 | 3×3 | Easy (tutorial) |
-| 2 | 4×4 | Medium |
-| 3 | 5×5 | Hard |
+| Level | Grid Size | Difficulty | Special Rule |
+|------|----------|------------|--------------|
+| 1 | 3×3 | Easy (tutorial) | None |
+| 2 | 4×4 | Medium | None |
+| 3 | 5×5 | Hard | None |
+| 4 | 6×6 | Hard+ | Locked tiles |
+| 5 | 7×7 | Final | Move limit |
 
-Difficulty increases with grid size and number of tiles.
+Difficulty increases with grid size and the introduction of rule-based constraints.
+
+### Level-Specific Constraints
+
+**Level 4 – Locked Tiles**  
+Certain tiles are locked and cannot be selected or rotated.  
+These tiles remain fixed throughout the level and force the player to plan the connection path around static constraints.
+
+**Level 5 – Move Limit Challenge**  
+The final level introduces a strict move limit based on the number of tile rotations.  
+If the player exceeds the allowed number of moves, the level is automatically reset, encouraging efficient and strategic problem solving.
+
+
 
 ---
 
@@ -106,6 +120,11 @@ Difficulty increases with grid size and number of tiles.
 - **tile.h / tile.cpp**: Defines pipe tile types and their port logic (Up/Right/Down/Left), rotation animation helpers, and tile rendering.
 - **grid.h / grid.cpp**: Manages the grid layout, mouse selection, rotating tiles, drawing the grid, and validating Start→End connectivity (BFS/DFS).
 
+### 9.2 Game and Puzzle Modules
+- **game.h / game.cpp**: Manages game states (Main Menu, Playing, Level Complete), level loading, level progression, and enforcement of global rules such as move limits and level transitions.
+- **puzzle.h / puzzle.cpp**: Implements win-condition validation by checking whether a valid Start→End path exists through the grid using connectivity traversal.
+
+
 
 ---
 
@@ -141,3 +160,4 @@ The level is solved if the traversal reaches the End tile.
 - Timer-based challenge mode
 - Scoring system
 - Sound and music polish
+- Additional rule-based levels using the same constraint system (e.g., one-way tiles, fragile tiles)

@@ -8,8 +8,6 @@ public:
     Grid() = default;
     Grid(int n, int tileSize, int originX, int originY);
 
-    // correct -> tile type list (0..6)
-    // start   -> initial rotation list (0..3)
     void ApplyLevel(int n, int tileSize, int originX, int originY,
                     const std::vector<int>& correct, const std::vector<int>& start);
 
@@ -20,6 +18,9 @@ public:
     void Select(int index);
     bool RotateSelected();
     bool IsSolved() const;
+
+   
+    void SetLocked(const std::vector<int>& indices, bool locked);
 
 private:
     Rectangle TileRect(int index) const;
@@ -41,4 +42,6 @@ private:
 
     int m_startIndex = -1;
     int m_endIndex = -1;
+
+    std::vector<bool> m_locked;
 };
