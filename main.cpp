@@ -2,18 +2,14 @@
 #include "game.h"
 
 int main() {
-    const int W = 1000;
-    const int H = 800;
-
-    InitWindow(W, H, "Tile Rotation Puzzle");
+    InitWindow(900, 700, "Pipe Rotation Puzzle (raylib)");
     SetTargetFPS(60);
 
-    Game game(W, H);
+    Game game;
     game.Init();
 
     while (!WindowShouldClose()) {
-        float dt = GetFrameTime();
-        game.Update(dt);
+        game.Update();
 
         BeginDrawing();
         ClearBackground(RAYWHITE);
@@ -21,6 +17,7 @@ int main() {
         EndDrawing();
     }
 
+    game.Cleanup();
     CloseWindow();
     return 0;
 }
