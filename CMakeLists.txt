@@ -13,6 +13,7 @@ add_executable(PuzzlePipes
     flow.cpp
     levels.cpp
     assets.cpp
+    audio.cpp
 )
 
 target_link_libraries(PuzzlePipes raylib)

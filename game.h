@@ -1,6 +1,7 @@
 #pragma once
 #include "raylib.h"
 #include "grid.h"
+#include "audio.h"
 
 enum class ScreenState {
     Intro,
@@ -29,4 +30,8 @@ private:
     // -------- GAME --------
     Grid grid;
     bool win = false;
+
+    AudioManager audio;
+    bool winSoundPlayed = false;
+
 };

@@ -3,12 +3,18 @@
 
 void Game::Init() {
     grid.Init(6, 6);
+
+    audio.Init();
+
     float bw = 220;
     float bh = 70;
     m_startBtn = { (GetScreenWidth() - bw) * 0.5f, (GetScreenHeight() * 0.65f), bw, bh };
 }
 
 void Game::Update() {
+
+    audio.Update();
+
     if (m_screen == ScreenState::Intro) 
     {
     Vector2 mp = GetMousePosition();
@@ -24,6 +30,17 @@ void Game::Update() {
   }
    grid.Update();
     win = grid.IsSolved();
+
+    if (win && !winSoundPlayed) {
+    audio.PlayWin();
+    winSoundPlayed = true;
+    }
+    if (m_startHover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+    m_screen = ScreenState::Playing;
+    winSoundPlayed = false;   // <-- reset
+    }
+
+
 }
 
 void Game::Draw() {
@@ -66,6 +83,5 @@ void Game::Draw() {
 
 void Game::Cleanup() {
     grid.Cleanup();
+    audio.Cleanup();
 }
-
-
