@@ -4,8 +4,13 @@
 #include "levels.h"
 
 static Color PipeColor(bool inPath) {
-    return inPath ? BLUE : DARKGRAY;
+    Color brown = { 110, 70, 30, 255 }; // güzel koyu kahverengi
+    return inPath ? BLUE : brown;
 }
+
+// Pipe center-line helpers (character will walk exactly on the pipe line)
+static float PipeLineX(const Rectangle& r) { return r.x + r.width  * 0.5f; }
+static float PipeLineY(const Rectangle& r) { return r.y + r.height * 0.5f; }
 
 void Grid::Init(int r, int c) {
     rows = r;
@@ -17,13 +22,34 @@ void Grid::Init(int r, int c) {
 
     tiles.assign(rows * cols, Tile{});
 
+    // Load background (assets.cpp)
     assets.Load();
+
+    // --- PLAYER SHEET (macOS PNG workaround) ---
+    // File: assets/textures/characters/player_sheet.png
+    {
+        const char* p1 = "assets/textures/characters/player_sheet.png";
+        const char* p2 = "../assets/textures/characters/player_sheet.png";
+        const char* path = FileExists(p1) ? p1 : p2;
+
+        Image img = LoadImage(path);
+        mouseTex = LoadTextureFromImage(img);
+        UnloadImage(img);
+
+        SetTextureFilter(mouseTex, TEXTURE_FILTER_POINT);
+    }
+
     ApplyLevel(levelIndex);
 }
 
 void Grid::ApplyLevel(int idx) {
     for (int i = 0; i < rows * cols; i++) {
-        Rectangle rr{ origin.x + (i % cols) * cell, origin.y + (i / cols) * cell, cell, cell };
+        Rectangle rr{
+            origin.x + (i % cols) * cell,
+            origin.y + (i / cols) * cell,
+            cell,
+            cell
+        };
         tiles[i].Init(TileType::Empty, 0, rr);
     }
 
@@ -41,15 +67,20 @@ void Grid::ApplyLevel(int idx) {
             tiles[i].rotation = GetRandomValue(0, 3);
         }
 
-        // keep Source/Sink stable (so levels are consistent)
+        // keep Source/Sink stable
         if (tiles[i].type == TileType::Source) tiles[i].rotation = 0;
         if (tiles[i].type == TileType::Sink)   tiles[i].rotation = 0;
 
-        // Cross doesn't matter; still okay randomized but not needed
+        // Cross doesn't matter
         if (tiles[i].type == TileType::Cross) tiles[i].rotation = 0;
     }
 
     solved = false;
+
+    // RESET character progress when level changes/restarts
+    mouseProgress = 0.0f;
+    progressPath.clear();
+
     UpdateFlowState();
 }
 
@@ -97,13 +128,21 @@ void Grid::Update() {
             if (!rr.vis[i]) continue;
             if (rr.dist[i] > bestDist) { bestDist = rr.dist[i]; best = i; }
         }
+
         progressPath = ReconstructPathFromParent(rr.sourceIdx, rr.parent, best);
         float maxProgress = (progressPath.size() > 1) ? (float)(progressPath.size() - 1) : 0.0f;
-        mouseProgress = (mouseProgress > maxProgress) ? maxProgress : mouseProgress;
+        if (mouseProgress > maxProgress) mouseProgress = maxProgress;
 
         float dt = GetFrameTime();
-        mouseProgress += mouseSpeed * dt;
+
+        // slower movement (50% slower)
+        mouseProgress += mouseSpeed * 0.5f * dt;
+
         if (mouseProgress > maxProgress) mouseProgress = maxProgress;
+    } else {
+        // if no reachable path, keep character at start
+        mouseProgress = 0.0f;
+        progressPath.clear();
     }
 }
 
@@ -129,9 +168,6 @@ bool Grid::IsSolved() const {
 void Grid::DrawTileGraphics(const Tile& t) const {
     DrawRectangleRec(t.rect, Fade(LIGHTGRAY, 0.35f));
     DrawRectangleLinesEx(t.rect, 2, Fade(GRAY, 0.6f));
-
-    // hover glow
-    // (hoverIndex is applied in Draw() by drawing a second outline)
 
     if (t.type == TileType::Empty) return;
 
@@ -159,10 +195,16 @@ void Grid::DrawTileGraphics(const Tile& t) const {
 }
 
 void Grid::Draw() {
-        // background
-    if (farmBg.id) DrawTexture(farmBg, 0, 0, WHITE);
+    // Background
+    if (assets.bg.id) {
+        Rectangle src{ 0, 0, (float)assets.bg.width, (float)assets.bg.height };
+        Rectangle dst{ 0, 0, (float)GetScreenWidth(), (float)GetScreenHeight() };
+        DrawTexturePro(assets.bg, src, dst, Vector2{0, 0}, 0.0f, WHITE);
+    } else {
+        DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), DARKGREEN);
+    }
+
     // ==== TOP HUD BAR ====
-    // DrawRectangle(...RAYWHITE...) disabled
     DrawLine(0, 120, GetScreenWidth(), 120, Fade(GRAY, 0.5f));
 
     DrawText("PIPE ROTATION PUZZLE", 30, 25, 28, DARKGRAY);
@@ -181,25 +223,76 @@ void Grid::Draw() {
     // ==== TILES ====
     for (const auto &t : tiles) DrawTileGraphics(t);
 
-    // draw mouse on current progress path
-    if (progressPath.size() >= 1) {
-        int seg = (int)mouseProgress;
-        float tlerp = mouseProgress - (float)seg;
-        if (seg >= (int)progressPath.size() - 1) { seg = (int)progressPath.size() - 1; tlerp = 0.0f; }
+    // ==== CHARACTER (sprite sheet -> only 1st frame) ====
+    if (!progressPath.empty()) {
+        float maxProgress = (progressPath.size() > 1) ? (float)(progressPath.size() - 1) : 0.0f;
+        float prog = mouseProgress;
+        if (prog < 0.0f) prog = 0.0f;
+        if (prog > maxProgress) prog = maxProgress;
 
-        Vector2 p = GetCellCenter(progressPath[seg]);
-        if (seg + 1 < (int)progressPath.size()) {
-            Vector2 q = GetCellCenter(progressPath[seg + 1]);
-            p.x = p.x + (q.x - p.x) * tlerp;
-            p.y = p.y + (q.y - p.y) * tlerp;
+        int seg = (int)prog;
+        float tlerp = prog - (float)seg;
+
+        // clamp end: stop exactly on the last tile's pipe line
+        if (seg >= (int)progressPath.size() - 1) {
+            seg = (int)progressPath.size() - 1;
+            tlerp = 0.0f;
         }
 
+        int a = progressPath[seg];
+        int b = (seg + 1 < (int)progressPath.size()) ? progressPath[seg + 1] : a;
+
+        Rectangle ra = tiles[a].rect;
+        Rectangle rb = tiles[b].rect;
+
+        int ax = a % cols, ay = a / cols;
+        int bx = b % cols, by = b / cols;
+
+        float x = PipeLineX(ra);
+        float y = PipeLineY(ra);
+
+        if (a == b) {
+            // idle: exactly on current tile pipe line
+            x = PipeLineX(ra);
+            y = PipeLineY(ra);
+        } else if (bx != ax) {
+            // horizontal move: y fixed to pipe line, x lerp
+            float x0 = PipeLineX(ra);
+            float x1 = PipeLineX(rb);
+            y = PipeLineY(ra);
+            x = x0 + (x1 - x0) * tlerp;
+        } else if (by != ay) {
+            // vertical move: x fixed to pipe line, y lerp
+            float y0 = PipeLineY(ra);
+            float y1 = PipeLineY(rb);
+            x = PipeLineX(ra);
+            y = y0 + (y1 - y0) * tlerp;
+        }
+
+        Vector2 p{ x, y };
+
         if (mouseTex.id) {
-            Rectangle src{0,0,(float)mouseTex.width,(float)mouseTex.height};
-            Rectangle dst{p.x, p.y, 48.0f, 48.0f};
+            // sheet 6x6: 192x192 => frame 32x32
+            const int COLS = 6;
+            const int frameW = mouseTex.width / COLS;
+            const int frameH = mouseTex.height / COLS;
+
+            int frameIndex = 0; // idle: 1. kare
+
+            int fx = frameIndex % COLS;
+            int fy = frameIndex / COLS;
+
+            Rectangle src{
+                (float)(fx * frameW),
+                (float)(fy * frameH),
+                (float)frameW,
+                (float)frameH
+            };
+
+            Rectangle dst{ p.x, p.y, 48.0f, 48.0f };
             DrawTexturePro(mouseTex, src, dst, Vector2{24,24}, 0.0f, WHITE);
         } else {
-            DrawCircleV(p, 10, ORANGE); // fallback
+            DrawCircleV(p, 10, ORANGE);
         }
     }
 
@@ -215,18 +308,23 @@ void Grid::Draw() {
     if (solved) {
         DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), Fade(BLACK, 0.25f));
 
-        Rectangle panel{ static_cast<float>(GetScreenWidth()/2 - 220), static_cast<float>(GetScreenHeight()/2 - 90), 440.0f, 180.0f };
+        Rectangle panel{
+            (float)(GetScreenWidth()/2 - 220),
+            (float)(GetScreenHeight()/2 - 90),
+            440.0f,
+            180.0f
+        };
         DrawRectangleRec(panel, RAYWHITE);
         DrawRectangleLinesEx(panel, 3, DARKGRAY);
 
-        DrawText("LEVEL COMPLETE!", panel.x + 60, panel.y + 30, 28, GREEN);
-        DrawText("Press SPACE for next level", panel.x + 50, panel.y + 80, 20, DARKGRAY);
-        DrawText("R to replay level", panel.x + 120, panel.y + 115, 18, GRAY);
+        DrawText("LEVEL COMPLETE!", (int)(panel.x + 60), (int)(panel.y + 30), 28, GREEN);
+        DrawText("Press SPACE for next level", (int)(panel.x + 50), (int)(panel.y + 80), 20, DARKGRAY);
+        DrawText("R to replay level", (int)(panel.x + 120), (int)(panel.y + 115), 18, GRAY);
     }
 }
 
 void Grid::Cleanup() {
-    if (farmBg.id) UnloadTexture(farmBg);
+    assets.Unload();
     if (mouseTex.id) UnloadTexture(mouseTex);
 }
 
