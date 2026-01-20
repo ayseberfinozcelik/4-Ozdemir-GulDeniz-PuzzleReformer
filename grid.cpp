@@ -2,15 +2,118 @@
 #include "raylib.h"
 #include "flow.h"
 #include "levels.h"
+#include <algorithm>
+#include <vector>
+#include <cmath>
 
 static Color PipeColor(bool inPath) {
-    Color brown = { 110, 70, 30, 255 }; // güzel koyu kahverengi
+    Color brown = { 110, 70, 30, 255 };
     return inPath ? BLUE : brown;
 }
 
-// Pipe center-line helpers (character will walk exactly on the pipe line)
-static float PipeLineX(const Rectangle& r) { return r.x + r.width  * 0.5f; }
-static float PipeLineY(const Rectangle& r) { return r.y + r.height * 0.5f; }
+static void LoadTexturePNG(Texture2D& outTex, const char* p1, const char* p2) {
+    const char* path = FileExists(p1) ? p1 : p2;
+    if (!FileExists(path)) {
+        outTex = Texture2D{};
+        TraceLog(LOG_WARNING, "Texture not found: %s / %s", p1, p2);
+        return;
+    }
+
+    Image img = LoadImage(path);
+    if (!img.data) {
+        outTex = Texture2D{};
+        TraceLog(LOG_WARNING, "Image load failed: %s", path);
+        return;
+    }
+
+    outTex = LoadTextureFromImage(img);
+    UnloadImage(img);
+
+    if (outTex.id) SetTextureFilter(outTex, TEXTURE_FILTER_POINT);
+    TraceLog(LOG_INFO, "LOADED %s (id=%d w=%d h=%d)", path, (int)outTex.id, outTex.width, outTex.height);
+}
+
+static int FindTileIndexByType(const std::vector<Tile>& tiles, TileType t) {
+    for (int i = 0; i < (int)tiles.size(); i++) if (tiles[i].type == t) return i;
+    return -1;
+}
+
+static Vector2 CenterOfRect(const Rectangle& r) {
+    return Vector2{ r.x + r.width * 0.5f, r.y + r.height * 0.5f };
+}
+
+// ------------------------------------------------------------
+// NEW: Yumurtaları level’ın “çözüm rotasyonları” ile çıkan doğru yol üzerine koy
+// ------------------------------------------------------------
+void Grid::SpawnEggsOnSolutionPath(const Level& L) {
+    eggTiles.clear();
+    eggTaken.clear();
+    eggsCollected = 0;
+
+    // tiles’ın rect’lerini kullanacağız; ama çözüm hesabında rotation’ları L.rots yapacağız
+    std::vector<Tile> sol = tiles;
+
+    for (int i = 0; i < rows * cols; i++) {
+        sol[i].type = L.types[i];
+        sol[i].rotation = L.rots[i] % 4;
+        sol[i].inPath = false;
+    }
+
+    auto fr = ComputeFlow(sol, rows, cols);
+
+    std::vector<int> solPath;
+    if (fr.connected) {
+        solPath = ReconstructPath(fr, fr.sinkIdx);
+    } else {
+        // çok nadir: çözüm path bağlı değilse (level yanlışsa), yumurta koyma
+        return;
+    }
+
+    // solPath: source -> ... -> sink
+    // yumurtalar: source ve sink hariç, path üzerinde homojen (indeksle) dağılsın
+    // eğer path çok kısa ise mümkün olduğu kadar yerleştiririz
+    std::vector<int> candidates;
+    candidates.reserve(solPath.size());
+    for (int idx : solPath) {
+        if (sol[idx].type == TileType::Source) continue;
+        if (sol[idx].type == TileType::Sink) continue;
+        candidates.push_back(idx);
+    }
+    if (candidates.empty()) return;
+
+    int n = (int)candidates.size();
+    int want = std::min(EGGS_TOTAL, n);
+
+    eggTiles.reserve(want);
+    eggTaken.assign(want, false);
+
+    // homojen dağıtım: [0..n-1] üzerinde (k+1)/(want+1)
+    for (int k = 0; k < want; k++) {
+        float t = (float)(k + 1) / (float)(want + 1);
+        int ci = (int)std::round(t * (n - 1));
+        ci = std::clamp(ci, 0, n - 1);
+
+        // aynı tile’a denk gelirse bir sağa kaydır (basit collision fix)
+        int chosen = candidates[ci];
+        bool used = false;
+        for (int u : eggTiles) if (u == chosen) { used = true; break; }
+        if (used) {
+            for (int step = 1; step < n; step++) {
+                int cj = std::clamp(ci + step, 0, n - 1);
+                int tryIdx = candidates[cj];
+                bool ok = true;
+                for (int u : eggTiles) if (u == tryIdx) { ok = false; break; }
+                if (ok) { chosen = tryIdx; break; }
+            }
+        }
+
+        eggTiles.push_back(chosen);
+    }
+
+    TraceLog(LOG_INFO, "EGGS spawned on solution path: %d", (int)eggTiles.size());
+}
+
+// ------------------------------------------------------------
 
 void Grid::Init(int r, int c) {
     rows = r;
@@ -22,51 +125,69 @@ void Grid::Init(int r, int c) {
 
     tiles.assign(rows * cols, Tile{});
 
-    // Load background (assets.cpp)
     assets.Load();
 
-    // --- PLAYER SHEET (macOS PNG workaround) ---
-    // File: assets/textures/characters/player_sheet.png
-    {
-        const char* p1 = "assets/textures/characters/player_sheet.png";
-        const char* p2 = "../assets/textures/characters/player_sheet.png";
-        const char* path = FileExists(p1) ? p1 : p2;
+    LoadTexturePNG(mouseTex,
+        "assets/textures/characters/player_sheet.png",
+        "../assets/textures/characters/player_sheet.png"
+    );
 
-        Image img = LoadImage(path);
-        mouseTex = LoadTextureFromImage(img);
-        UnloadImage(img);
+    // water: dokunma
+    LoadTexturePNG(waterTex,
+        "assets/textures/ui/water.png",
+        "../assets/textures/ui/water.png"
+    );
 
-        SetTextureFilter(mouseTex, TEXTURE_FILTER_POINT);
+    // bed: kırpılmış tek sprite
+    LoadTexturePNG(furnitureTex,
+        "assets/textures/world/Basic Furniture.png",
+        "../assets/textures/world/Basic Furniture.png"
+    );
+
+    LoadTexturePNG(chickenHouseTex,
+        "assets/textures/ui/chicken_house.png",
+        "../assets/textures/ui/chicken_house.png"
+    );
+
+    if (FileExists("assets/textures/ui/chicken_sprites.png") || FileExists("../assets/textures/ui/chicken_sprites.png")) {
+        LoadTexturePNG(chickenTex,
+            "assets/textures/ui/chicken_sprites.png",
+            "../assets/textures/ui/chicken_sprites.png"
+        );
+    } else {
+        LoadTexturePNG(chickenTex,
+            "assets/textures/characters/chicken.png",
+            "../assets/textures/characters/chicken.png"
+        );
     }
 
-    // =========================================================
-    // GRID ORTALAMA (HUD/FOOTER alanını hesaba katar)
-    // =========================================================
-    const float topUI = 120.0f;     // üst hud çizgisine kadar
-    const float bottomUI = 60.0f;   // alt footer alanı
+    LoadTexturePNG(eggTex,
+        "assets/textures/ui/egg.png",
+        "../assets/textures/ui/egg.png"
+    );
+
+    // --- grid centering ---
+    const float topUI = 120.0f;
+    const float bottomUI = 60.0f;
 
     float availW = (float)GetScreenWidth();
     float availH = (float)GetScreenHeight() - topUI - bottomUI;
 
-    // Eğer grid ekrana sığmıyorsa cell'i otomatik küçült
     float gridW = cols * cell;
     float gridH = rows * cell;
 
     float sx = (gridW > 0.0f) ? (availW / gridW) : 1.0f;
     float sy = (gridH > 0.0f) ? (availH / gridH) : 1.0f;
-    float s = sx < sy ? sx : sy;
-    if (s > 1.0f) s = 1.0f; // büyütme yapma
-    if (s < 0.1f) s = 0.1f; // aşırı küçülmesin
+    float s = (sx < sy ? sx : sy);
 
+    s = std::clamp(s, 0.1f, 1.0f);
     cell *= s;
 
-    // Yeni cell ile tekrar hesapla ve ortala
     gridW = cols * cell;
     gridH = rows * cell;
 
     origin.x = (availW - gridW) * 0.5f;
     origin.y = topUI + (availH - gridH) * 0.5f;
-    // =========================================================
 
     ApplyLevel(levelIndex);
 }
@@ -76,8 +197,7 @@ void Grid::ApplyLevel(int idx) {
         Rectangle rr{
             origin.x + (i % cols) * cell,
             origin.y + (i / cols) * cell,
-            cell,
-            cell
+            cell, cell
         };
         tiles[i].Init(TileType::Empty, 0, rr);
     }
@@ -89,26 +209,25 @@ void Grid::ApplyLevel(int idx) {
         tiles[i].rotation = L.rots[i] % 4;
         tiles[i].inPath = false;
 
-        // scramble difficulty: most non-empty start randomized
+        // scramble (except fixed)
         if (tiles[i].type != TileType::Empty &&
             tiles[i].type != TileType::Source &&
             tiles[i].type != TileType::Sink) {
             tiles[i].rotation = GetRandomValue(0, 3);
         }
 
-        // keep Source/Sink stable
         if (tiles[i].type == TileType::Source) tiles[i].rotation = 0;
         if (tiles[i].type == TileType::Sink)   tiles[i].rotation = 0;
-
-        // Cross doesn't matter
-        if (tiles[i].type == TileType::Cross) tiles[i].rotation = 0;
+        if (tiles[i].type == TileType::Cross)  tiles[i].rotation = 0;
     }
 
     solved = false;
 
-    // RESET character progress when level changes/restarts
     mouseProgress = 0.0f;
     progressPath.clear();
+
+    // IMPORTANT: yumurtaları burada (seviye başında) spawn et
+    SpawnEggsOnSolutionPath(L);
 
     UpdateFlowState();
 }
@@ -138,17 +257,10 @@ void Grid::Update() {
         }
     }
 
-    // Win durumunda SPACE ile sonraki levele geç
-    if (solved && IsKeyPressed(KEY_SPACE)) {
-        NextLevel();
-    }
+    if (solved && IsKeyPressed(KEY_SPACE)) NextLevel();
+    if (IsKeyPressed(KEY_R)) RestartLevel();
 
-    // R ile restart
-    if (IsKeyPressed(KEY_R)) {
-        RestartLevel();
-    }
-
-    // === progressive movement (as connections form) ===
+    // progressive movement: CURRENT reachable (anlık)
     ReachResult rr = ComputeReachable(tiles, rows, cols);
     if (rr.sourceIdx >= 0) {
         int best = rr.sourceIdx;
@@ -159,19 +271,31 @@ void Grid::Update() {
         }
 
         progressPath = ReconstructPathFromParent(rr.sourceIdx, rr.parent, best);
+
         float maxProgress = (progressPath.size() > 1) ? (float)(progressPath.size() - 1) : 0.0f;
-        if (mouseProgress > maxProgress) mouseProgress = maxProgress;
+        mouseProgress = std::min(mouseProgress, maxProgress);
 
         float dt = GetFrameTime();
-
-        // slower movement (50% slower)
         mouseProgress += mouseSpeed * 0.5f * dt;
+        mouseProgress = std::min(mouseProgress, maxProgress);
 
-        if (mouseProgress > maxProgress) mouseProgress = maxProgress;
+        // egg collection: karakter hangi tile'daysa o tile eggTiles içindeyse al
+        if (!progressPath.empty() && !eggTiles.empty()) {
+            int seg = (int)std::clamp(mouseProgress, 0.0f, (float)(progressPath.size() - 1));
+            int curTile = progressPath[seg];
+
+            for (int k = 0; k < (int)eggTiles.size(); k++) {
+                if (eggTaken[k]) continue;
+                if (eggTiles[k] == curTile) {
+                    eggTaken[k] = true;
+                    eggsCollected++;
+                }
+            }
+        }
     } else {
-        // if no reachable path, keep character at start
         mouseProgress = 0.0f;
         progressPath.clear();
+        // yumurtaları sıfırlama! seviye başında sabit kalsın.
     }
 }
 
@@ -179,10 +303,7 @@ void Grid::UpdateFlowState() {
     for (auto &t : tiles) t.inPath = false;
 
     auto fr = ComputeFlow(tiles, rows, cols);
-    if (!fr.connected) {
-        solved = false;
-        return;
-    }
+    if (!fr.connected) { solved = false; return; }
 
     auto path = ReconstructPath(fr, fr.sinkIdx);
     for (int idx : path) tiles[idx].inPath = true;
@@ -190,9 +311,7 @@ void Grid::UpdateFlowState() {
     solved = true;
 }
 
-bool Grid::IsSolved() const {
-    return solved;
-}
+bool Grid::IsSolved() const { return solved; }
 
 void Grid::DrawTileGraphics(const Tile& t) const {
     DrawRectangleRec(t.rect, Fade(LIGHTGRAY, 0.35f));
@@ -200,15 +319,6 @@ void Grid::DrawTileGraphics(const Tile& t) const {
 
     if (t.type == TileType::Empty) return;
 
-    // SOURCE / SINK markers
-    if (t.type == TileType::Source) {
-        DrawCircle((int)(t.rect.x + cell*0.25f), (int)(t.rect.y + cell*0.5f), 10, ORANGE);
-    }
-    if (t.type == TileType::Sink) {
-        DrawCircle((int)(t.rect.x + cell*0.75f), (int)(t.rect.y + cell*0.5f), 10, RED);
-    }
-
-    // Pipe via rotated mask
     uint8_t m = t.RotatedMask();
     Color c = PipeColor(t.inPath);
 
@@ -223,98 +333,147 @@ void Grid::DrawTileGraphics(const Tile& t) const {
     if (m & E) DrawRectangleV({center.x, center.y - thick/2}, {(t.rect.x + cell - 10) - center.x, thick}, c);
 }
 
+Vector2 Grid::GetCellCenter(int idx) const {
+    const Tile& t = tiles[idx];
+    return Vector2{ t.rect.x + t.rect.width/2.0f, t.rect.y + t.rect.height/2.0f };
+}
+
 void Grid::Draw() {
-    // Background
-    if (assets.bg.id) {
-        Rectangle src{ 0, 0, (float)assets.bg.width, (float)assets.bg.height };
-        Rectangle dst{ 0, 0, (float)GetScreenWidth(), (float)GetScreenHeight() };
-        DrawTexturePro(assets.bg, src, dst, Vector2{0, 0}, 0.0f, WHITE);
+    const float bottomUI = 60.0f;
+
+    // water
+    if (waterTex.id) {
+        Rectangle src{0,0,(float)waterTex.width,(float)waterTex.height};
+        Rectangle dst{0,0,(float)GetScreenWidth(),(float)GetScreenHeight()};
+        DrawTexturePro(waterTex, src, dst, Vector2{0,0}, 0, WHITE);
     } else {
-        DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), DARKGREEN);
+        DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), SKYBLUE);
     }
 
-    // ==== TOP HUD BAR ====
-    DrawLine(0, 120, GetScreenWidth(), 120, Fade(GRAY, 0.5f));
+    // inner
+    float gridW = cols * cell;
+    float innerW = gridW + 240.0f;
+    Rectangle innerDst{
+        (GetScreenWidth() - innerW) * 0.5f,
+        0.0f,
+        innerW,
+        (float)GetScreenHeight()
+    };
 
-    DrawText("PIPE ROTATION PUZZLE", 30, 25, 28, DARKGRAY);
+    if (assets.bg.id) {
+        Rectangle src{ 0, 0, (float)assets.bg.width, (float)assets.bg.height };
+        DrawTexturePro(assets.bg, src, innerDst, Vector2{0, 0}, 0.0f, WHITE);
+    } else {
+        DrawRectangleRec(innerDst, DARKGREEN);
+    }
+
+    // HUD
+    DrawLine((int)innerDst.x, 120, (int)(innerDst.x + innerDst.width), 120, Fade(GRAY, 0.5f));
+
+    DrawText("PIPE ROTATION PUZZLE", (int)innerDst.x + 30, 25, 28, DARKGRAY);
     DrawText(TextFormat("Level %d / %d", levelIndex + 1, levelCount),
-             30, 65, 22, GRAY);
+             (int)innerDst.x + 30, 65, 22, GRAY);
 
     DrawText("R: Restart   SPACE: Next level (when solved)",
-             GetScreenWidth() - 520, 35, 18, GRAY);
+             (int)(innerDst.x + innerDst.width) - 520, 35, 18, GRAY);
 
-    // ==== GRID FRAME ====
+    DrawText(TextFormat("Egg collected %d/%d", eggsCollected, (int)eggTiles.size()),
+             (int)innerDst.x + 30, 95, 20, DARKGRAY);
+
+    // frame
     DrawRectangleLines((int)origin.x - 10, (int)origin.y - 10,
                        (int)(cols * cell) + 20,
                        (int)(rows * cell) + 20,
                        Fade(GRAY, 0.5f));
 
-    // ==== TILES ====
+    // tiles
     for (const auto &t : tiles) DrawTileGraphics(t);
 
-    // ==== CHARACTER (sprite sheet -> only 1st frame) ====
+    int sourceIdx = FindTileIndexByType(tiles, TileType::Source);
+    int sinkIdx   = FindTileIndexByType(tiles, TileType::Sink);
+
+    // BED: source'ın solunda, dışarıda
+    if (sourceIdx >= 0 && furnitureTex.id) {
+        Rectangle src{0,0,(float)furnitureTex.width,(float)furnitureTex.height};
+        Rectangle srcCell = tiles[sourceIdx].rect;
+
+        float bedBox = cell * 0.95f;
+        float boxX = srcCell.x - bedBox * 0.95f;
+        float boxY = srcCell.y + (srcCell.height - bedBox) * 0.5f;
+
+        float sx = bedBox / (float)furnitureTex.width;
+        float sy = bedBox / (float)furnitureTex.height;
+        float s  = (sx < sy ? sx : sy);
+
+        float w = furnitureTex.width * s;
+        float h = furnitureTex.height * s;
+
+        Rectangle dst{ boxX + (bedBox - w)*0.5f, boxY + (bedBox - h)*0.5f, w, h };
+        DrawTexturePro(furnitureTex, src, dst, Vector2{0,0}, 0.0f, WHITE);
+    }
+
+    // CHICKEN HOUSE: sink'in sağında
+    Vector2 housePos{0,0};
+    float houseSize = cell * 1.15f;
+    if (sinkIdx >= 0 && chickenHouseTex.id) {
+        Rectangle sinkR = tiles[sinkIdx].rect;
+        housePos.x = sinkR.x + cell * 1.05f;
+        housePos.y = sinkR.y + (cell - houseSize) * 0.5f;
+
+        Rectangle src{0,0,(float)chickenHouseTex.width,(float)chickenHouseTex.height};
+        Rectangle dst{housePos.x, housePos.y, houseSize, houseSize};
+        DrawTexturePro(chickenHouseTex, src, dst, Vector2{0,0}, 0.0f, WHITE);
+    }
+
+    // CHICKENS: sabit frame, çoklu
+    if (sinkIdx >= 0 && chickenTex.id) {
+        bool isSheet = (chickenTex.width == 64 && chickenTex.height == 32);
+        Rectangle src = isSheet ? Rectangle{0,0,16,16}
+                                : Rectangle{0,0,(float)chickenTex.width,(float)chickenTex.height};
+
+        float chickSize = cell * 0.50f;
+        Vector2 base{ housePos.x + (houseSize - chickSize)*0.5f, housePos.y + houseSize + 6.0f };
+
+        const Vector2 offsets[4] = {
+            { -chickSize*0.75f, 0.0f },
+            {  0.0f,            0.0f },
+            {  chickSize*0.75f, 0.0f },
+            {  chickSize*0.35f, chickSize*0.35f }
+        };
+
+        for (int i = 0; i < 4; i++) {
+            Rectangle dst{ base.x + offsets[i].x, base.y + offsets[i].y, chickSize, chickSize };
+            DrawTexturePro(chickenTex, src, dst, Vector2{0,0}, 0.0f, WHITE);
+        }
+    }
+
+    // EGGS: level başından itibaren görünür (solution path tile'larında), taken ise çizme
+    if (eggTex.id && !eggTiles.empty() && !eggTaken.empty()) {
+        Rectangle src{0,0,(float)eggTex.width,(float)eggTex.height};
+        float eggSize = cell * 0.35f;
+
+        for (int k = 0; k < (int)eggTiles.size(); k++) {
+            if (eggTaken[k]) continue;
+
+            int tileIdx = eggTiles[k];
+            Vector2 p = CenterOfRect(tiles[tileIdx].rect);
+
+            Rectangle dst{ p.x - eggSize*0.5f, p.y - eggSize*0.5f, eggSize, eggSize };
+            DrawTexturePro(eggTex, src, dst, Vector2{0,0}, 0.0f, WHITE);
+        }
+    }
+
+    // CHARACTER (same logic)
     if (!progressPath.empty()) {
-        float maxProgress = (progressPath.size() > 1) ? (float)(progressPath.size() - 1) : 0.0f;
-        float prog = mouseProgress;
-        if (prog < 0.0f) prog = 0.0f;
-        if (prog > maxProgress) prog = maxProgress;
-
-        int seg = (int)prog;
-        float tlerp = prog - (float)seg;
-
-        // clamp end: stop exactly on the last tile's pipe line
-        if (seg >= (int)progressPath.size() - 1) {
-            seg = (int)progressPath.size() - 1;
-            tlerp = 0.0f;
-        }
-
-        int a = progressPath[seg];
-        int b = (seg + 1 < (int)progressPath.size()) ? progressPath[seg + 1] : a;
-
-        Rectangle ra = tiles[a].rect;
-        Rectangle rb = tiles[b].rect;
-
-        int ax = a % cols, ay = a / cols;
-        int bx = b % cols, by = b / cols;
-
-        float x = PipeLineX(ra);
-        float y = PipeLineY(ra);
-
-        if (a == b) {
-            x = PipeLineX(ra);
-            y = PipeLineY(ra);
-        } else if (bx != ax) {
-            float x0 = PipeLineX(ra);
-            float x1 = PipeLineX(rb);
-            y = PipeLineY(ra);
-            x = x0 + (x1 - x0) * tlerp;
-        } else if (by != ay) {
-            float y0 = PipeLineY(ra);
-            float y1 = PipeLineY(rb);
-            x = PipeLineX(ra);
-            y = y0 + (y1 - y0) * tlerp;
-        }
-
-        Vector2 p{ x, y };
+        int seg = (int)std::clamp(mouseProgress, 0.0f, (float)(progressPath.size() - 1));
+        Vector2 p = CenterOfRect(tiles[progressPath[seg]].rect);
 
         if (mouseTex.id) {
-            // sheet 6x6: 192x192 => frame 32x32
             const int COLS = 6;
             const int frameW = mouseTex.width / COLS;
             const int frameH = mouseTex.height / COLS;
 
-            int frameIndex = 0; // idle: 1. kare
-
-            int fx = frameIndex % COLS;
-            int fy = frameIndex / COLS;
-
-            Rectangle src{
-                (float)(fx * frameW),
-                (float)(fy * frameH),
-                (float)frameW,
-                (float)frameH
-            };
-
+            Rectangle src{0.0f, 0.0f, (float)frameW, (float)frameH};
             Rectangle dst{ p.x, p.y, 48.0f, 48.0f };
             DrawTexturePro(mouseTex, src, dst, Vector2{24,24}, 0.0f, WHITE);
         } else {
@@ -326,13 +485,15 @@ void Grid::Draw() {
         DrawRectangleLinesEx(tiles[hoverIndex].rect, 4, Fade(BLUE, 0.35f));
     }
 
-    // ==== FOOTER ====
-    DrawLine(0, GetScreenHeight() - 60, GetScreenWidth(), GetScreenHeight() - 60, Fade(GRAY, 0.3f));
-    DrawText("Click tiles to rotate", 30, GetScreenHeight() - 45, 18, DARKGRAY);
+    // footer
+    DrawLine((int)innerDst.x, GetScreenHeight() - (int)bottomUI,
+             (int)(innerDst.x + innerDst.width), GetScreenHeight() - (int)bottomUI,
+             Fade(GRAY, 0.3f));
+    DrawText("Click tiles to rotate", (int)innerDst.x + 30, GetScreenHeight() - 45, 18, DARKGRAY);
 
-    // ==== WIN PANEL ====
+    // win panel
     if (solved) {
-        DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), Fade(BLACK, 0.25f));
+        DrawRectangleRec(innerDst, Fade(BLACK, 0.25f));
 
         Rectangle panel{
             (float)(GetScreenWidth()/2 - 220),
@@ -351,10 +512,11 @@ void Grid::Draw() {
 
 void Grid::Cleanup() {
     assets.Unload();
-    if (mouseTex.id) UnloadTexture(mouseTex);
-}
 
-Vector2 Grid::GetCellCenter(int idx) const {
-    const Tile& t = tiles[idx];
-    return Vector2{ t.rect.x + t.rect.width/2.0f, t.rect.y + t.rect.height/2.0f };
+    if (mouseTex.id) UnloadTexture(mouseTex);
+    if (waterTex.id) UnloadTexture(waterTex);
+    if (furnitureTex.id) UnloadTexture(furnitureTex);
+    if (chickenHouseTex.id) UnloadTexture(chickenHouseTex);
+    if (chickenTex.id) UnloadTexture(chickenTex);
+    if (eggTex.id) UnloadTexture(eggTex);
 }

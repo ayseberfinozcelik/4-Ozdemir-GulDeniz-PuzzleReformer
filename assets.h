@@ -14,6 +14,11 @@ struct Assets {
     Texture2D source{};
     Texture2D sink{};
 
+    Texture2D water;
+    Texture2D egg;
+    Texture2D chickenHouse;
+    Texture2D furniture;  
+    
     void Load();
     void Unload();
 };
