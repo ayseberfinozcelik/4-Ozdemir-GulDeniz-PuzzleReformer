@@ -39,6 +39,35 @@ void Grid::Init(int r, int c) {
         SetTextureFilter(mouseTex, TEXTURE_FILTER_POINT);
     }
 
+    // =========================================================
+    // GRID ORTALAMA (HUD/FOOTER alanını hesaba katar)
+    // =========================================================
+    const float topUI = 120.0f;     // üst hud çizgisine kadar
+    const float bottomUI = 60.0f;   // alt footer alanı
+
+    float availW = (float)GetScreenWidth();
+    float availH = (float)GetScreenHeight() - topUI - bottomUI;
+
+    // Eğer grid ekrana sığmıyorsa cell'i otomatik küçült
+    float gridW = cols * cell;
+    float gridH = rows * cell;
+
+    float sx = (gridW > 0.0f) ? (availW / gridW) : 1.0f;
+    float sy = (gridH > 0.0f) ? (availH / gridH) : 1.0f;
+    float s = sx < sy ? sx : sy;
+    if (s > 1.0f) s = 1.0f; // büyütme yapma
+    if (s < 0.1f) s = 0.1f; // aşırı küçülmesin
+
+    cell *= s;
+
+    // Yeni cell ile tekrar hesapla ve ortala
+    gridW = cols * cell;
+    gridH = rows * cell;
+
+    origin.x = (availW - gridW) * 0.5f;
+    origin.y = topUI + (availH - gridH) * 0.5f;
+    // =========================================================
+
     ApplyLevel(levelIndex);
 }
 
@@ -252,17 +281,14 @@ void Grid::Draw() {
         float y = PipeLineY(ra);
 
         if (a == b) {
-            // idle: exactly on current tile pipe line
             x = PipeLineX(ra);
             y = PipeLineY(ra);
         } else if (bx != ax) {
-            // horizontal move: y fixed to pipe line, x lerp
             float x0 = PipeLineX(ra);
             float x1 = PipeLineX(rb);
             y = PipeLineY(ra);
             x = x0 + (x1 - x0) * tlerp;
         } else if (by != ay) {
-            // vertical move: x fixed to pipe line, y lerp
             float y0 = PipeLineY(ra);
             float y1 = PipeLineY(rb);
             x = PipeLineX(ra);
