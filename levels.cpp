@@ -99,35 +99,32 @@ Level GetLevel(int index) {
     }
 
     if (index == 3) {
-        // L4: longer + introduces Cross hub + surrounding noise
-        auto [t,r] = empty();
-        P(t,r,5,0,TileType::Source,0);
+    // L4: guaranteed solvable path
+    auto [t,r] = empty();
+    P(t,r,2,0,TileType::Source,0);
 
-        // main snake
-        P(t,r,5,1,TileType::Straight);
-        P(t,r,5,2,TileType::Elbow);
-        P(t,r,4,2,TileType::Straight);
-        P(t,r,3,2,TileType::Elbow);
-        P(t,r,3,3,TileType::Straight);
-        P(t,r,3,4,TileType::Elbow);
-        P(t,r,2,4,TileType::Straight);
-        P(t,r,1,4,TileType::Elbow);
-        P(t,r,1,3,TileType::Straight);
-        P(t,r,1,2,TileType::Elbow);
-        P(t,r,0,2,TileType::Straight);
-        P(t,r,0,3,TileType::Elbow);
-        P(t,r,0,4,TileType::Straight);
-        P(t,r,0,5,TileType::Sink,0);
+    // main path to sink
+    P(t,r,2,1,TileType::Straight);
+    P(t,r,2,2,TileType::Elbow);
+    P(t,r,1,2,TileType::Straight);
+    P(t,r,0,2,TileType::Elbow);
+    P(t,r,0,3,TileType::Straight);
+    P(t,r,0,4,TileType::Elbow);
+    P(t,r,1,4,TileType::Straight);
+    P(t,r,2,4,TileType::Elbow);
+    P(t,r,2,5,TileType::Sink,0);
 
-        // hub + noise
-        P(t,r,2,2,TileType::Cross,0);
-        P(t,r,2,1,TileType::Elbow);
-        P(t,r,2,3,TileType::Tee);
-        P(t,r,4,4,TileType::Tee);
-        P(t,r,4,5,TileType::Elbow);
-        P(t,r,2,5,TileType::Elbow);
-        return Make6x6(t,r);
-    }
+    // some decoys (doesn't break solvability)
+    P(t,r,3,2,TileType::Elbow);
+    P(t,r,3,3,TileType::Straight);
+    P(t,r,4,3,TileType::Elbow);
+    P(t,r,4,4,TileType::Tee);
+    P(t,r,1,1,TileType::Elbow);
+    P(t,r,5,5,TileType::Elbow);
+
+    return Make6x6(t,r);
+}
+
 
     if (index == 4) {
         // L5: busiest so far: multiple junctions, longer, heavy distractors
